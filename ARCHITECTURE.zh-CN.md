@@ -69,7 +69,9 @@ Saved/MCPRecordings/<id>/
 
 ### 回放
 
-`replay_arm` 只准备输入序列；`replay_run` 还会请求编辑器启动 PIE。回放器等待本地 PlayerController、视口和稳定时间，每次游戏输入处理只回放一组录制帧，再对比源数据并写入 `drift.json`。原始键鼠事件经 Slate 和游戏视口进入 PlayerInput，兼容 Enhanced Input 与传统绑定，包括普通 Actor 上的输入组件。`replay_status` 是异步流程的状态入口，只有 `pie_active=false` 且 `last_result` 已出现时才代表本次运行结束。
+`replay_run` 和面板的 **Replay & Capture** 共用启动流程，从序列第一段读取实际录制的 PIE 地图包路径，必要时打开目标地图，再启动 PIE。地图缺失、其他关卡的 PIE 正在运行或切图会丢失未保存的地图修改时，启动入口返回错误。`replay_arm` 准备输入序列，供外部控制 PIE 的调用者使用。
+
+回放器等待本地 PlayerController、视口和稳定时间，每次游戏输入处理只回放一组录制帧，再对比源数据并写入 `drift.json`。原始键鼠事件经 Slate 和游戏视口进入 PlayerInput，兼容 Enhanced Input 与传统绑定，包括普通 Actor 上的输入组件。`replay_status` 是异步流程的状态入口，只有 `pie_active=false` 且 `last_result` 已出现时才代表本次运行结束。
 
 录制格式为 v4，旧格式直接报错并要求重新录制。`sequence.json` 保存输入处理帧、持续累加的会话游戏时间和关卡边界。切图后重新绑定 World、Controller 与视口，加载期间不推进时间；回放等待对应地图及首次游戏 Tick 就绪，等待超过 30 秒时报错。游戏相对鼠标位移保留原始像素值，UI 指针位置按当前视口缩放。
 

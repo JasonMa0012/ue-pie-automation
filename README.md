@@ -32,7 +32,7 @@ The tools cover input injection, recording, replay, drift analysis, snapshots, o
 1. Call `PIEStudio.record_arm` before starting PIE, or while PIE is already running.
 2. Poll `PIEStudio.record_status` until it reports `recording`.
 3. Call `PIEStudio.record_stop` to write `Saved/MCPRecordings/<id>/`.
-4. Use `PIEStudio.replay_run` for unattended replay and poll `PIEStudio.replay_status` until `pie_active` is false.
+4. Use `PIEStudio.replay_run` to open the recording's first level and start PIE there. Poll `PIEStudio.replay_status` until `pie_active` is false.
 5. Use `PIEStudio.frame_diff` to compare the latest PNG frames with `ref_frames`; defaults are 8 channel tolerance and 0.5% changed pixels.
 6. Read `drift.json`, session errors, CSV data or captured frames from the returned artifact paths.
 
@@ -49,6 +49,7 @@ No repeated input-action paths, sampling rate, seed or settle delay are needed. 
 Replay replaces the latest `frames` and preserves `ref_frames`. Never call `reference_save` during verification; it replaces the baseline and requires the user's explicit request.
 
 The plugin adds a dockable PIE Automation panel under Tools. The UI and MCP call the same native C++ services.
+`Record + Play` records the actual PIE map. `Replay & Capture` opens that level when replaying from a different editor map. Save any edited levels before switching.
 
 ## Data layout
 

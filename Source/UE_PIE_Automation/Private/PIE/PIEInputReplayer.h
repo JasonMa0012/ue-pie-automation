@@ -148,7 +148,8 @@ namespace UE_PIE_Automation
 		void Init();
 		void Shutdown();
 
-		bool Arm(const FReplayerArmConfig& Cfg, FString& OutError, FString& OutMessage);
+		// When starting PIE here, open the sequence's first map before arming.
+		bool Arm(const FReplayerArmConfig& Cfg, FString& OutError, FString& OutMessage, bool bStartPIE = false);
 		bool Disarm(FString& OutError);
 		FReplayerFinishResult ForceStop();
 		FReplayerStatus GetStatus() const;

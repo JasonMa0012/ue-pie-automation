@@ -189,9 +189,7 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieTestRun(const TSharedPtr<FJsonObjec
 		Cfg.bAutoStopPIE = true;
 		Cfg.bRecordDrift = true;
 		FString Err, Msg;
-		if (!FPIEInputReplayer::Get().Arm(Cfg, Err, Msg)) return MCPError(Err);
-		FRequestPlaySessionParams PlayParams;
-		GEditor->RequestPlaySession(PlayParams);
+		if (!FPIEInputReplayer::Get().Arm(Cfg, Err, Msg, /*bStartPIE=*/true)) return MCPError(Err);
 
 		auto Started = MCPSuccess();
 		Started->SetBoolField(TEXT("started"), true);

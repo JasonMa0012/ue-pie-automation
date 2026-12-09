@@ -25,6 +25,8 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -728,26 +730,28 @@ void SMCPPIEPanel::RefreshRecordings()
 					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 					.TextStyle(FAppStyle::Get(), "FlatButton.DefaultTextStyle")
 					.Text(FText::FromString(TEXT("Replay & Capture")))
-					.ToolTipText(FText::FromString(TEXT("Replay and capture the PNG sequence")))
+					.ToolTipText(FText::FromString(TEXT("Replay in the recorded level and capture the PNG sequence")))
 					.OnClicked_Lambda([this, Id]()
 					{
 						UE_PIE_Automation::FReplayerArmConfig Cfg;
 						Cfg.SourceRecordingId = Id;
 						Cfg.CaptureFPS = CaptureFPS;
 						Cfg.CaptureResolutionPercent = CaptureResolutionPercent;
+						const TSet<FString> ReplayProfiles = ActiveProfilePaths;
 						FString Err, Msg;
-						UE_PIE_Automation::FPIEInputReplayer::Get().Arm(Cfg, Err, Msg);
-						for (const FString& ProfilePath : ActiveProfilePaths)
+						if (!UE_PIE_Automation::FPIEInputReplayer::Get().Arm(Cfg, Err, Msg, /*bStartPIE=*/true))
+						{
+							FNotificationInfo Notification(FText::FromString(Err));
+							Notification.ExpireDuration = 8.0f;
+							FSlateNotificationManager::Get().AddNotification(Notification);
+							return FReply::Handled();
+						}
+						for (const FString& ProfilePath : ReplayProfiles)
 						{
 							UE_PIE_Automation::FObserverArmConfig OCfg;
 							OCfg.ProfilePath = ProfilePath;
 							FString OErr, OMsg;
 							UE_PIE_Automation::FPIEObserver::Get().Arm(OCfg, OErr, OMsg);
-						}
-						if (GEditor && !GEditor->PlayWorld)
-						{
-							FRequestPlaySessionParams P;
-							GEditor->RequestPlaySession(P);
 						}
 						return FReply::Handled();
 					})

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
+#include "FileHelpers.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +19,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Math/UnrealMathUtility.h"
 #include "UnrealClient.h"
@@ -57,6 +59,59 @@ namespace UE_PIE_Automation
 			return Out.IsEmpty() ? FString(TEXT("capture")) : Out;
 		}
 
+		bool OpenReplayMap(const FSequence& Sequence, FString& OutError)
+		{
+			if (!GEditor || GEditor->IsPlaySessionRequestQueued())
+			{
+				OutError = TEXT("Cannot start replay while the editor is unavailable or another PIE launch is queued.");
+				return false;
+			}
+
+			if (Sequence.WorldSegments.IsEmpty()) return true;
+
+			const FString& TargetMap = Sequence.WorldSegments[0].Map;
+			if (const UWorld* PlayWorld = GEditor->PlayWorld)
+			{
+				const FString CurrentMap = UWorld::RemovePIEPrefix(PlayWorld->GetOutermost()->GetName());
+				if (CurrentMap == TargetMap) return true;
+				OutError = FString::Printf(TEXT("Stop PIE on %s before replaying %s."), *CurrentMap, *TargetMap);
+				return false;
+			}
+
+			const UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+			if (EditorWorld && EditorWorld->GetOutermost()->GetName() == TargetMap) return true;
+
+			FString Filename;
+			if (!FPackageName::IsValidLongPackageName(TargetMap, /*bIncludeReadOnlyRoots=*/true)
+				|| !FPackageName::TryConvertLongPackageNameToFilename(TargetMap, Filename, FPackageName::GetMapPackageExtension())
+				|| !FPaths::FileExists(Filename))
+			{
+				OutError = FString::Printf(TEXT("Recorded map is unavailable: %s"), *TargetMap);
+				return false;
+			}
+
+			TArray<UPackage*> DirtyWorldPackages;
+			FEditorFileUtils::GetDirtyWorldPackages(DirtyWorldPackages);
+			if (!DirtyWorldPackages.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("Save modified levels before switching to %s for replay."), *TargetMap);
+				return false;
+			}
+
+			if (!FEditorFileUtils::LoadMap(Filename, /*LoadAsTemplate=*/false, /*bShowProgress=*/false))
+			{
+				OutError = FString::Printf(TEXT("Could not open recorded map: %s"), *TargetMap);
+				return false;
+			}
+
+			const UWorld* LoadedWorld = GEditor->GetEditorWorldContext().World();
+			if (!LoadedWorld || LoadedWorld->GetOutermost()->GetName() != TargetMap)
+			{
+				OutError = FString::Printf(TEXT("Editor did not open recorded map: %s"), *TargetMap);
+				return false;
+			}
+			return true;
+		}
 	}
 
 	FPIEInputReplayer& FPIEInputReplayer::Get()
@@ -255,15 +310,40 @@ namespace UE_PIE_Automation
 		EjectedPawn.Reset();
 	}
 
-	bool FPIEInputReplayer::Arm(const FReplayerArmConfig& Cfg, FString& OutError, FString& OutMessage)
+	bool FPIEInputReplayer::Arm(const FReplayerArmConfig& Cfg, FString& OutError, FString& OutMessage, bool bStartPIE)
 	{
+		FSequence Sequence;
+		FString RecordingDir;
+		if (Cfg.bInlineSequenceProvided)
+		{
+			Sequence = Cfg.InlineSequence;
+		}
+		else
+		{
+			FString SequencePath = Cfg.SequencePath;
+			if (SequencePath.IsEmpty())
+			{
+				if (Cfg.SourceRecordingId.IsEmpty())
+				{
+					OutError = TEXT("pie_replay_arm needs one of recording_id, sequence_path, or inline steps");
+					return false;
+				}
+
+				RecordingDir = Cfg.SourceDir.IsEmpty() ? (DefaultRecordingsRoot() / Cfg.SourceRecordingId) : Cfg.SourceDir;
+				SequencePath = RecordingDir / TEXT("sequence.json");
+			}
+			if (!LoadSequence(SequencePath, Sequence, OutError)) return false;
+		}
+
+		if (bStartPIE && !OpenReplayMap(Sequence, OutError)) return false;
+
 		if (State == EReplayerState::Replaying || State == EReplayerState::WaitingForPawn)
 		{
 			ForceStop();
 		}
 
 		Pending = Cfg;
-		ActiveSequence = FSequence();
+		ActiveSequence = MoveTemp(Sequence);
 		SourceFrames.Reset();
 		SourceFrameCursor = 0;
 		CurrentSourceCSV.Reset();
@@ -296,34 +376,14 @@ namespace UE_PIE_Automation
 		InputEventsExecuted = 0;
 		InputError.Reset();
 
-		FString Err;
-		if (Cfg.bInlineSequenceProvided)
+		if (!RecordingDir.IsEmpty())
 		{
-			ActiveSequence = Cfg.InlineSequence;
-		}
-		else if (!Cfg.SequencePath.IsEmpty())
-		{
-			if (!LoadSequence(Cfg.SequencePath, ActiveSequence, Err))
-			{
-				OutError = Err;
-				return false;
-			}
-		}
-		else if (!Cfg.SourceRecordingId.IsEmpty())
-		{
-			const FString Dir = Cfg.SourceDir.IsEmpty()
-				? (DefaultRecordingsRoot() / Cfg.SourceRecordingId)
-				: Cfg.SourceDir;
-			if (!LoadSequence(Dir / TEXT("sequence.json"), ActiveSequence, Err))
-			{
-				OutError = Err;
-				return false;
-			}
-			CurrentSourceCSV = Dir / TEXT("recording.csv");
+			CurrentSourceCSV = RecordingDir / TEXT("recording.csv");
 			if (Cfg.bRecordDrift)
 			{
-				CurrentDriftPath = Dir / TEXT("drift.json");
+				CurrentDriftPath = RecordingDir / TEXT("drift.json");
 			}
+			FString Err;
 			if (!LoadSourceFrames(CurrentSourceCSV, Err))
 			{
 				// Non-fatal: disable source-frame features for this replay.
@@ -334,7 +394,7 @@ namespace UE_PIE_Automation
 			{
 				// Tracked-actor sidecar is optional and silently disabled
 				// when the recording didn't write one.
-				const FString JsonlPath = Dir / TEXT("tracked.jsonl");
+				const FString JsonlPath = RecordingDir / TEXT("tracked.jsonl");
 				if (FPaths::FileExists(JsonlPath))
 				{
 					FString JErr;
@@ -347,7 +407,7 @@ namespace UE_PIE_Automation
 					{
 						FManifest M;
 						FString MErr;
-						if (LoadManifest(Dir / TEXT("manifest.json"), M, MErr))
+						if (LoadManifest(RecordingDir / TEXT("manifest.json"), M, MErr))
 						{
 							SourceActorIds = M.TrackedActorIds;
 						}
@@ -355,12 +415,6 @@ namespace UE_PIE_Automation
 				}
 			}
 		}
-		else
-		{
-			OutError = TEXT("pie_replay_arm needs one of recording_id, sequence_path, or inline steps");
-			return false;
-		}
-
 		bArmed = true;
 		State = EReplayerState::Armed;
 		OutMessage = FString::Printf(TEXT("Armed: source=%s steps=%d drift=%s"),
@@ -371,6 +425,11 @@ namespace UE_PIE_Automation
 		if (GEditor && GEditor->PlayWorld)
 		{
 			OnBeginPIE(false);
+		}
+		else if (bStartPIE)
+		{
+			FRequestPlaySessionParams PlayParams;
+			GEditor->RequestPlaySession(PlayParams);
 		}
 		return true;
 	}

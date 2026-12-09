@@ -4,6 +4,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -963,7 +964,10 @@ namespace UE_PIE_Automation
 			Result.Delta = Result.Position - Geometry.AbsoluteToLocal(ScreenLastPosition);
 			UWorld* World = GEditor ? GEditor->PlayWorld : nullptr;
 			APlayerController* PC = World ? UGameplayStatics::GetPlayerController(World, ClientIndex) : nullptr;
-			Result.bRelativeMouse = Widget->HasMouseCapture() && PC && !PC->ShouldShowMouseCursor();
+			// High-precision input also exists with a visible, game-positioned cursor.
+			// Its delta is the input. Its absolute position is feedback from the game.
+			const bool bHighPrecision = FSlateApplication::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode();
+			Result.bRelativeMouse = Widget->HasMouseCapture() && (bHighPrecision || (PC && !PC->ShouldShowMouseCursor()));
 			if (Result.bRelativeMouse) Result.Delta = FVector2D(Event.GetCursorDelta());
 		}
 		for (const FKey& Button : Event.GetPressedButtons())

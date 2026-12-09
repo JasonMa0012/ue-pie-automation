@@ -256,7 +256,7 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieReplayArm(const TSharedPtr<FJsonObj
 	return MCPResult(Result);
 }
 
-// One-shot unattended replay: arm the replayer and immediately start PIE, so
+// One-shot unattended replay: start PIE in the recording's first map, so
 // an agent can drive a recording to completion without a human (or a separate
 // editor(play_in_editor) call) touching the editor. Defaults auto_stop_pie to
 // true so PIE tears itself down when the run finishes and drift.json lands on
@@ -283,15 +283,10 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieReplayRun(const TSharedPtr<FJsonObj
 	Cfg.bAutoStopPIE = OptionalBool(Params, TEXT("auto_stop_pie"), true);
 
 	FString Err, Msg;
-	if (!FPIEInputReplayer::Get().Arm(Cfg, Err, Msg))
+	if (!FPIEInputReplayer::Get().Arm(Cfg, Err, Msg, /*bStartPIE=*/true))
 	{
 		return MCPError(Err);
 	}
-
-	// Kick off PIE. RequestPlaySession queues the session for the next editor
-	// tick; the armed replayer attaches from its BeginPIE delegate.
-	FRequestPlaySessionParams PlayParams;
-	GEditor->RequestPlaySession(PlayParams);
 
 	const FReplayerStatus S = FPIEInputReplayer::Get().GetStatus();
 	auto Result = MCPSuccess();
