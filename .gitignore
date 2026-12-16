@@ -8,3 +8,4 @@ Intermediate/
 DerivedDataCache/
 Saved/
 *.sarif
+Scripts/__pycache__/

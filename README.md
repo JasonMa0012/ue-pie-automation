@@ -33,7 +33,7 @@ The tools cover input injection, recording, replay, drift analysis, snapshots, o
 2. Poll `PIEStudio.record_status` until it reports `recording`.
 3. Call `PIEStudio.record_stop` to write `Saved/MCPRecordings/<id>/`.
 4. Use `PIEStudio.replay_run` to open the recording's first level and start PIE there. Poll `PIEStudio.replay_status` until `pie_active` is false.
-5. Use `PIEStudio.frame_diff` to compare the latest PNG frames with `ref_frames`; defaults are 8 channel tolerance and 0.5% changed pixels.
+5. Use `PIEStudio.frame_diff` to compare the latest lossless frames with `ref_frames`; defaults are 8 channel tolerance and 0.5% changed pixels.
 6. Read `drift.json`, session errors, CSV data or captured frames from the returned artifact paths.
 
 ### Verify an existing recording after code changes
@@ -44,7 +44,7 @@ Use the MCP tool descriptions as the agent instructions; reading this README is 
 2. Poll `PIEStudio.replay_status({})` until playback has started and finished: `state` is `idle` or `completed`, `pie_active` is false and `capture_frames_pending` is 0. The initial `armed` response can have `pie_active=false` and an old `last_result`; it is not completion.
 3. `PIEStudio.frame_diff({"recording_id":"recording-20261009-161624-1a2a"})` returns batch image statistics and per-frame differences.
 
-No repeated input-action paths, sampling rate, seed or settle delay are needed. These come from the recording. PNG capture uses the plugin defaults; optional overrides are only needed for a baseline made with different capture settings. MCP does not read unsaved panel FPS/resolution/time-scale controls. Inspect capture errors, dropped frames and missing frames before treating the comparison as a regression result. `drift.json` and `replay_analyze` describe gameplay state drift, not pixel differences.
+No repeated input-action paths, sampling rate, seed or settle delay are needed. These come from the recording. Capture uses the plugin defaults; optional overrides are only needed for a baseline made with different capture settings. MCP does not read unsaved panel FPS/resolution/time-scale controls. Inspect capture errors, dropped frames and missing frames before treating the comparison as a regression result. `drift.json` and `replay_analyze` describe gameplay state drift, not pixel differences.
 
 Replay replaces the latest `frames` and preserves `ref_frames`. Never call `reference_save` during verification; it replaces the baseline and requires the user's explicit request.
 
@@ -73,3 +73,15 @@ Use the UE 5.8 Editor target for the host project, then run the `PIEStudio` Auto
 ```
 
 The native MCP endpoint defaults to `http://127.0.0.1:8000/mcp`; use `-ModelContextProtocolPort=<port>` when another editor owns port 8000.
+
+## Lossless capture
+
+Replay defaults to 30 fps at half width and height. The bounded queue writes temporary PNGs while gameplay runs. After capture completes, the editor launches Scripts/pie_video.py with the engine Python runtime. FFmpeg is optional. Without a working codec, captured PNG sequences, PNG references and comparisons continue to work. Existing MKV files require a working decoder. Opening the configuration row only probes local executables.
+
+The PIE Automation toolbar shows FFmpeg status immediately before Time Scale. HomeDecoration uses the same compact control. Hover over the status for version, executable path, progress and fallback details. Select validates a local executable and saves it for the current user. Install reuses a working installation or downloads the pinned Gyan FFmpeg 9.1 Essentials build on Windows x64. The installer verifies SHA-256 and a lossless BGRA round trip. No restart or system PATH change is required.
+
+Discovery tries the per-user selection in %LOCALAPPDATA%/PIEStudio/ffmpeg-path.txt, the absolute PIE_FFMPEG override, PATH, %LOCALAPPDATA%/PIEStudio/ffmpeg.exe, the versioned installation and legacy imageio-ffmpeg binaries. Invalid candidates are skipped. To update the pinned distribution, verify the version, size and SHA-256 against both release sources in Scripts/pie_ffmpeg.py.
+
+The worker checks every decoded BGRA frame against the source SHA-256 hashes before replacing frames/frames.mkv and removing the temporary images. Poll replay_status until video_encoding is false and check last_video or the original PNG directory before another replay, reference save or comparison. New references use ref_frames/frames.mkv. Legacy PNG references are supported. Compare operations decode into a temporary directory. Clients managing their own post-run checks can place .capture-active in their fresh recording directory, then call pie_video.encode on the frames directory after comparison. Remove the marker when finished.
+
+Run python Scripts/test_pie_video.py to verify the codec and failure handling.

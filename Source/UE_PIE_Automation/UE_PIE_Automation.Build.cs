@@ -22,6 +22,7 @@ public class UE_PIE_Automation : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetRegistry",
+				"DesktopPlatform",
 				"EditorScriptingUtilities",
 				"EditorStyle",
 				"EnhancedInput",

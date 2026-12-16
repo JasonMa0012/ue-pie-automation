@@ -28,7 +28,7 @@ namespace UE_PIE_Automation
 {
 	constexpr int32 kFormatVersion = 4;
 
-	inline constexpr int32 DefaultCaptureFPS = 15;
+	inline constexpr int32 DefaultCaptureFPS = 30;
 	inline constexpr int32 DefaultCaptureResolutionPercent = 50;
 
 	enum class EActionValueType : uint8
