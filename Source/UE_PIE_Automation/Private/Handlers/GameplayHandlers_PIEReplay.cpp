@@ -3,7 +3,6 @@
 
 #include "GameplayHandlers.h"
 #include "HandlerUtils.h"
-#include "PIEVideoCapture.h"
 #include "PIE/PIEInputReplayer.h"
 #include "PIE/PIESequenceFormat.h"
 #include "Editor.h"
@@ -18,25 +17,6 @@
 namespace
 {
 	using namespace UE_PIE_Automation;
-
-	// Decoded images are scratch data owned only by this comparison.
-	struct FVideoFrames
-	{
-		FString Directory;
-		bool bTemporary = false;
-		bool Open(const FString& Source)
-		{
-			Directory = Source;
-			if (!FPaths::FileExists(Source / TEXT("frames.mkv")) || FPaths::FileExists(Source / TEXT("frame_00000.png"))) return true;
-			Directory = FPaths::ProjectIntermediateDir() / TEXT("PIEVideo") / FGuid::NewGuid().ToString();
-			bTemporary = true;
-			return DecodeVideo(Source, Directory);
-		}
-		~FVideoFrames()
-		{
-			if (bTemporary) IFileManager::Get().DeleteDirectory(*Directory, false, true);
-		}
-	};
 
 	FString ResolveRecordingFolder(const TSharedPtr<FJsonObject>& Params)
 	{
@@ -117,13 +97,6 @@ namespace
 		R->SetNumberField(TEXT("frames_captured"), S.FramesCaptured);
 		R->SetNumberField(TEXT("capture_frames_completed"), S.CaptureFramesCompleted);
 		R->SetNumberField(TEXT("capture_frames_pending"), S.CaptureFramesPending);
-		const bool bEncoding = VideoBusy();
-		R->SetBoolField(TEXT("video_encoding"), bEncoding);
-		if (!bEncoding && !S.LastFrameDir.IsEmpty() && FPaths::FileExists(S.LastFrameDir / TEXT("frames.mkv"))
-			&& !FPaths::FileExists(S.LastFrameDir / TEXT("frame_00000.png")))
-		{
-			R->SetStringField(TEXT("last_video"), S.LastFrameDir / TEXT("frames.mkv"));
-		}
 		R->SetNumberField(TEXT("capture_frames_dropped"), S.CaptureFramesDropped);
 		if (!S.CaptureError.IsEmpty()) R->SetStringField(TEXT("capture_error"), S.CaptureError);
 		R->SetNumberField(TEXT("input_events_executed"), S.InputEventsExecuted);
@@ -448,21 +421,8 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieReferenceSave(const TSharedPtr<FJso
 	}
 
 	const FString Folder = ResolveRecordingFolder(Params);
-	if (VideoBusy()) return MCPError(TEXT("FFV1 archive in progress, retry after verification"));
 	const FString SourceDir = Folder / TEXT("frames");
 	const FString ReferenceDir = Folder / TEXT("ref_frames");
-	if (FPaths::FileExists(SourceDir / TEXT("frames.mkv")) && !FPaths::FileExists(SourceDir / TEXT("frame_00000.png")))
-	{
-		IFileManager::Get().MakeDirectory(*ReferenceDir, true);
-		if (IFileManager::Get().Copy(*(ReferenceDir / TEXT("frames.mkv")), *(SourceDir / TEXT("frames.mkv")), true) != COPY_OK)
-			return MCPError(TEXT("Could not save FFV1 reference"));
-		TArray<FString> Old;
-		IFileManager::Get().FindFiles(Old, *(ReferenceDir / TEXT("frame_*.png")), true, false);
-		for (const FString& File : Old) IFileManager::Get().Delete(*(ReferenceDir / File));
-		auto Result = MCPSuccess();
-		Result->SetStringField(TEXT("reference_dir"), ReferenceDir);
-		return MCPResult(Result);
-	}
 	TArray<FString> Frames;
 	IFileManager::Get().FindFiles(Frames, *(SourceDir / TEXT("frame_*.png")), true, false);
 	Frames.Sort();
@@ -489,7 +449,6 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieReferenceSave(const TSharedPtr<FJso
 		++Copied;
 	}
 
-	ArchiveVideo(ReferenceDir, Copied, DefaultCaptureFPS);
 	auto Result = MCPSuccess();
 	Result->SetStringField(TEXT("recording_dir"), Folder);
 	Result->SetStringField(TEXT("reference_dir"), ReferenceDir);
@@ -509,12 +468,8 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieFrameDiff(const TSharedPtr<FJsonObj
 	}
 
 	const FString Folder = ResolveRecordingFolder(Params);
-	if (VideoBusy()) return MCPError(TEXT("FFV1 archive in progress, retry after verification"));
-	FVideoFrames Latest, Reference;
-	if (!Latest.Open(Folder / TEXT("frames")) || !Reference.Open(Folder / TEXT("ref_frames")))
-		return MCPError(TEXT("Cannot decode FFV1 comparison frames"));
-	const FString& LatestDir = Latest.Directory;
-	const FString& ReferenceDir = Reference.Directory;
+	const FString LatestDir = Folder / TEXT("frames");
+	const FString ReferenceDir = Folder / TEXT("ref_frames");
 	TArray<FString> LatestFrames;
 	TArray<FString> ReferenceFrames;
 	IFileManager::Get().FindFiles(LatestFrames, *(LatestDir / TEXT("frame_*.png")), true, false);
@@ -656,8 +611,8 @@ TSharedPtr<FJsonValue> FGameplayHandlers::PieFrameDiff(const TSharedPtr<FJsonObj
 
 	auto Result = MCPSuccess();
 	Result->SetStringField(TEXT("recording_dir"), Folder);
-	Result->SetStringField(TEXT("latest_dir"), Folder / TEXT("frames"));
-	Result->SetStringField(TEXT("reference_dir"), Folder / TEXT("ref_frames"));
+	Result->SetStringField(TEXT("latest_dir"), LatestDir);
+	Result->SetStringField(TEXT("reference_dir"), ReferenceDir);
 	Result->SetNumberField(TEXT("latest_count"), LatestFrames.Num());
 	Result->SetNumberField(TEXT("reference_count"), ReferenceFrames.Num());
 	Result->SetNumberField(TEXT("compared_count"), ComparedCount);

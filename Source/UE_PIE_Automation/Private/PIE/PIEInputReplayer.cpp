@@ -1,6 +1,5 @@
 #include "PIEInputReplayer.h"
 #include "PIEViewportCapture.h"
-#include "PIEVideoCapture.h"
 #include "PIEContactSheet.h"
 #include "PIESessionLog.h"
 #include "PIEInputRecorder.h"
@@ -313,11 +312,6 @@ namespace UE_PIE_Automation
 
 	bool FPIEInputReplayer::Arm(const FReplayerArmConfig& Cfg, FString& OutError, FString& OutMessage, bool bStartPIE)
 	{
-		if (VideoBusy())
-		{
-			OutError = TEXT("Previous FFV1 archive is still being verified");
-			return false;
-		}
 		FSequence Sequence;
 		FString RecordingDir;
 		if (Cfg.bInlineSequenceProvided)
@@ -1110,12 +1104,6 @@ namespace UE_PIE_Automation
 			}
 		}
 
-		if (!CaptureDir.IsEmpty() && R.FrameCount > 0 && R.CaptureError.IsEmpty()
-			&& R.FrameCount == R.CaptureFramesCompleted && R.CaptureFramesDropped == 0
-			&& !FPaths::FileExists(FPaths::GetPath(CaptureDir) / TEXT(".capture-active")))
-		{
-			ArchiveVideo(CaptureDir, R.FrameCount, Pending.CaptureFPS > 0 ? Pending.CaptureFPS : DefaultCaptureFPS);
-		}
 		if (bEndFrameBound && OnEndFrameHandle.IsValid())
 		{
 			FCoreDelegates::OnEndFrame.Remove(OnEndFrameHandle);

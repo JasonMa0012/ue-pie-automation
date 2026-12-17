@@ -1,5 +1,4 @@
 #include "SMCPPIEPanel.h"
-#include "PIEVideoCapture.h"
 #include "UE_PIE_AutomationModule.h"
 #include "PIE/PIEInputRecorder.h"
 #include "PIE/PIEInputReplayer.h"
@@ -395,10 +394,6 @@ TSharedRef<SWidget> SMCPPIEPanel::BuildRecorderSection()
 			]
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.f)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 12, 0)
-		[
-			UE_PIE_Automation::MakeVideoSettings()
-		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 2, 0)
 		[
 			SNew(STextBlock).Text(FText::FromString(TEXT("Time Scale")))
@@ -664,9 +659,7 @@ void SMCPPIEPanel::RefreshRecordings()
 				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(12, 0)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(FString::Printf(TEXT("Capture: %s  |  Reference: %s"),
-						PNGFrames.IsEmpty() && FPaths::FileExists(RecDir / TEXT("frames/frames.mkv")) ? TEXT("FFV1") : *FString::FromInt(PNGFrames.Num()),
-						ReferenceFrames.IsEmpty() && FPaths::FileExists(RecDir / TEXT("ref_frames/frames.mkv")) ? TEXT("FFV1") : *FString::FromInt(ReferenceFrames.Num()))))
+					.Text(FText::FromString(FString::Printf(TEXT("Capture: %d  |  Reference: %d"), PNGFrames.Num(), ReferenceFrames.Num())))
 					.ColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)))
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0)
@@ -721,7 +714,7 @@ void SMCPPIEPanel::RefreshRecordings()
 				[
 					SNew(SButton)
 					.Text(FText::FromString(TEXT("Save as Reference")))
-					.ToolTipText(FText::FromString(TEXT("Replace ref_frames with the current lossless capture")))
+					.ToolTipText(FText::FromString(TEXT("Replace ref_frames with the current PNG frames")))
 					.OnClicked_Lambda([this, Id]()
 					{
 						TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
